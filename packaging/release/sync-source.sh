@@ -24,6 +24,8 @@ source "$REPO/packaging/release/release-git.sh"
 # synced tree. The modules they import are found by following the imports (imported_modules), not listed here.
 DATA=(
   infra/k8s-identity/aient-viewer/policy.yaml
+  # gate.sh applies the repository's OpenVEX gate; its records for the chart images are added per chart below.
+  scripts/security/vex.py
 )
 
 # Prints each repository-relative module reachable from the given ones through static relative imports
@@ -60,6 +62,12 @@ tests=()
 for chart_file in "$REPO"/packaging/*/helm/Chart.yaml; do
   chart=$(basename "$(dirname "$(dirname "$chart_file")")")
   paths+=("packaging/$chart/helm" "packaging/$chart/kustomize" "packaging/$chart/release.env")
+  # The reviewed not-affected records of the chart's images, where any exist (an absent record covers nothing).
+  while IFS= read -r repository; do
+    record="security/vex/${repository##*/}.openvex.json"
+    if git -C "$REPO" cat-file -e "$head:$record" 2>/dev/null; then paths+=("$record"); fi
+  done < <(yq -r '.. | select(type == "!!map" and has("repository") and has("digest")) | .repository' \
+    "$REPO/packaging/$chart/helm/values.yaml")
   tests+=("tests/quality/$chart-packaging-contract.test.mjs")
 done
 modules=$(imported_modules "${tests[@]}")

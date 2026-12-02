@@ -13,8 +13,9 @@ name: Release
 #
 # gate: no secrets. The source commit must be on `source` and carry the gitsign signature of Aient's sync workflow on
 #   its main branch, checked with a gitsign pinned here before any file of the commit runs. Then Helm and Kustomize
-#   render the same objects, every image the chart pins is signed by its own release workflow, and Trivy finds no
-#   fixable critical vulnerability.
+#   render the same objects, every image the chart pins is signed by its own release workflow, and each image's Trivy
+#   scan passes the repository's OpenVEX gate: any HIGH or CRITICAL finding, fixed or not, fails unless a reviewed
+#   not-affected record covers it.
 # publish: in the environment `release`, which requires a reviewer's approval and admits only main. Pushes and signs
 #   the OCI chart, signs the package and attests its provenance, then pushes main, gh-pages and a signed tag
 #   <chart>-<version>. Only the release GitHub App, whose key only this environment holds, may write those refs (a
@@ -124,7 +125,7 @@ jobs:
           CHART: ${{ steps.release.outputs.chart }}
         run: node --test "tests/quality/${CHART}-packaging-contract.test.mjs"
       # yq is on GitHub's ubuntu-24.04 image.
-      - name: Every pinned image is signed by its release workflow, with no fixable critical vulnerability
+      - name: Every pinned image is signed by its release workflow, and passes the OpenVEX gate
         env:
           CHART: ${{ steps.release.outputs.chart }}
         run: bash packaging/release/gate.sh "$CHART"
