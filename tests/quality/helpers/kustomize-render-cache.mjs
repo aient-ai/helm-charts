@@ -6,7 +6,7 @@
 // edit to any of them, committed or not, renders again. A render is cached only when that walk accounts for all of
 // them:
 // - every kustomization uses only keys the walk knows, and every path it names (resources, components, bases, patches,
-//   generator files, CRDs, configurations, OpenAPI, replacements) resolves inside the repository or the render
+//   transformers, generator files, CRDs, configurations, OpenAPI, replacements) resolves inside the repository or the render
 //   helper's own staging root: an absolute or escaping path, a remote base or ?ref=, or a helm chart means no cache;
 // - no plugin runs, except renderWithSyntheticKsops' stand-in, first on PATH in its own directory behind ksops-only
 //   generators, whose bytes join the key;
@@ -37,7 +37,7 @@ const SYNTHETIC_KSOPS_DIRECTORY = /^aient-synthetic-ksops-/
 const KNOWN_KEYS = new Set(['apiVersion', 'kind', 'metadata', 'namespace', 'namePrefix', 'nameSuffix', 'commonLabels',
   'labels', 'commonAnnotations', 'images', 'replicas', 'resources', 'components', 'bases', 'patches',
   'patchesStrategicMerge', 'patchesJson6902', 'configMapGenerator', 'secretGenerator', 'generatorOptions', 'crds',
-  'configurations', 'openapi', 'replacements', 'sortOptions', 'buildMetadata', 'vars', 'generators'])
+  'configurations', 'openapi', 'replacements', 'sortOptions', 'buildMetadata', 'vars', 'generators', 'transformers'])
 
 const sha = (value) => createHash('sha256').update(value).digest('hex')
 
@@ -100,7 +100,7 @@ function generatorFiles(file) {
 /** The paths a kustomization names, by kind: directories it builds and files it reads. Null for a shape it can't read. */
 function namedPaths(document) {
   const entries = []
-  for (const key of ['resources', 'components', 'bases']) {
+  for (const key of ['resources', 'components', 'bases', 'transformers']) {
     const list = listOf(document[key])
     if (!list || list.some(entry => typeof entry !== 'string')) return null
     entries.push(...list.map(entry => ({ entry, either: true })))

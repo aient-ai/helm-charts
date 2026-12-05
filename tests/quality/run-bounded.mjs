@@ -27,11 +27,17 @@ function contextSignal(t) {
 // Like spawnSync: resolves { pid, status, signal, stdout, stderr, output, error } and never rejects
 // for a non-zero exit. `error` is set when the program could not be started (ENOENT and the like).
 // Rejects only when the test's signal aborts.
+// onClose settles lifetime ownership after close, or immediately if no child started (pid undefined).
 export function run(t, file, args = [], options = {}) {
   const signal = contextSignal(t)
   if ('timeout' in options) throw new TypeError('run-bounded: the test runner bounds this call; drop `timeout`')
   const { input, encoding = 'utf8', stdio: _ignored, onClose, ...spawnOptions } = options
   return new Promise((resolve, reject) => {
+    if (signal.aborted) {
+      reject(signal.reason)
+      onClose?.({ pid: undefined, status: null, signal: null })
+      return
+    }
     const stdout = []
     const stderr = []
     let child
@@ -40,11 +46,18 @@ export function run(t, file, args = [], options = {}) {
     } catch (error) {
       const empty = decode([], encoding)
       resolve({ pid: undefined, status: null, signal: null, stdout: empty, stderr: empty, output: [null, empty, empty], error })
+      onClose?.({ pid: undefined, status: null, signal: null })
       return
     }
     let startError
-    const killGroup = () => { try { process.kill(-child.pid, 'SIGKILL') } catch {} }
-    if (spawnOptions.detached) signal.addEventListener('abort', killGroup, { once: true })
+    const abort = () => {
+      if (spawnOptions.detached && Number.isSafeInteger(child.pid) && child.pid > 1) {
+        try { process.kill(-child.pid, 'SIGKILL') } catch {}
+      }
+      // Node removes its abort listener at child exit, before shared output pipes necessarily close.
+      reject(signal.reason)
+    }
+    signal.addEventListener('abort', abort, { once: true })
     child.stdout.on('data', chunk => stdout.push(chunk))
     child.stderr.on('data', chunk => stderr.push(chunk))
     child.stdin.on('error', () => {}) // a child that exits without reading its input
@@ -53,7 +66,7 @@ export function run(t, file, args = [], options = {}) {
       else startError = error
     })
     child.on('close', (status, exitSignal) => {
-      signal.removeEventListener('abort', killGroup)
+      signal.removeEventListener('abort', abort)
       // Abort rejects the result before process exit. Lifecycle owners may separately await close.
       onClose?.({ pid: child.pid, status, signal: exitSignal })
       if (signal.aborted) return
@@ -78,6 +91,22 @@ export function run(t, file, args = [], options = {}) {
 // and stderr when the program fails or exits non-zero.
 export async function runOk(t, file, args = [], options = {}) {
   return succeeded(file, args, await run(t, file, args, options))
+}
+
+// For callers that remove owned fixtures after a run: cancellation also joins physical pipe closure.
+export async function runAndWaitForClose(t, file, args = [], options = {}) {
+  let confirmClose
+  const closed = new Promise(resolve => { confirmClose = resolve })
+  const pending = run(t, file, args, {
+    ...options,
+    onClose: event => { confirmClose(); options.onClose?.(event) },
+  })
+  // Keep validation outside finally: a rejected argument never dispatched a child or promised close.
+  try { return await pending } finally { await closed }
+}
+
+export async function runOkAndWaitForClose(t, file, args = [], options = {}) {
+  return succeeded(file, args, await runAndWaitForClose(t, file, args, options))
 }
 
 /** runOk's verdict on a `run` result: its stdout, or the error runOk throws. Shared by wrappers of `run`. */
